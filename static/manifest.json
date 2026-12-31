@@ -1,0 +1,22 @@
+{
+  "name": "Surplus Food Rescue",
+  "short_name": "Food Rescue",
+  "description": "Connect restaurants with NGOs to rescue surplus food.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#16834A",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
