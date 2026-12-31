@@ -1901,24 +1901,71 @@ translations = LANGUAGE_TEXT[language]
 def tr(value):
     return translations.get(value, value)
 
-menu = [
-    "Dashboard",
-    "Restaurant Donation",
-    "Food Safety Records",
-    "Restaurant Registration",
-    "NGO Registration",
-    "Find Nearest NGO",
-    "Smart Recommendations",
-    "NGO Acceptance / Rejection",
-    "Donation Tracking",
-    "Feedback & Ratings",
-    "Restaurant Rewards",
-    "QR Verification",
-    "Donation Management",
-    "PDF Reports",
-    "AI Assistant"
-]
+# ==========================================
+# BASIC ROLE-BASED LOGIN
+# Configure credentials in Streamlit Cloud -> App -> Settings -> Secrets.
+# This provides role-based navigation for a project demonstration; it is not
+# a substitute for per-user database isolation or production identity management.
+# ==========================================
+try:
+    AUTH_CONFIG = st.secrets.get("auth", {})
+except Exception:
+    AUTH_CONFIG = {}
+ROLE_CREDENTIALS = {
+    "Admin": (str(AUTH_CONFIG.get("admin_username", "")), str(AUTH_CONFIG.get("admin_password", ""))),
+    "Restaurant": (str(AUTH_CONFIG.get("restaurant_username", "")), str(AUTH_CONFIG.get("restaurant_password", ""))),
+    "NGO": (str(AUTH_CONFIG.get("ngo_username", "")), str(AUTH_CONFIG.get("ngo_password", ""))),
+}
+configured_roles = {role: pair for role, pair in ROLE_CREDENTIALS.items() if pair[0] and pair[1]}
 
+if not configured_roles:
+    st.title("🔐 Surplus Food Rescue Login Setup")
+    st.warning("Login credentials are not configured yet. Add the following under Streamlit Cloud → App settings → Secrets, then restart the app.")
+    secrets_example = "[auth]\\nadmin_username = \\\"admin\\\"\\nadmin_password = \\\"CHANGE_TO_A_STRONG_PASSWORD\\\"\\nrestaurant_username = \\\"restaurant\\\"\\nrestaurant_password = \\\"CHANGE_TO_A_STRONG_PASSWORD\\\"\\nngo_username = \\\"ngo\\\"\\nngo_password = \\\"CHANGE_TO_A_STRONG_PASSWORD\\\""
+    st.code(secrets_example.replace("\\n", "\n").replace("\\\"", "\""), language="toml")
+    st.stop()
+
+if st.session_state.get("authenticated"):
+    st.sidebar.success(f"Signed in: {st.session_state.get('login_role', 'User')}")
+    if st.sidebar.button("Log out", use_container_width=True):
+        for key in ("authenticated", "login_role", "login_username"):
+            st.session_state.pop(key, None)
+        st.rerun()
+else:
+    st.title("🔐 Surplus Food Rescue Login")
+    st.write("Sign in with your assigned project role to continue.")
+    with st.form("project_login_form"):
+        username_input = st.text_input("Username")
+        password_input = st.text_input("Password", type="password")
+        login_clicked = st.form_submit_button("Login", type="primary", use_container_width=True)
+    if login_clicked:
+        matched_role = None
+        for role_name, (expected_user, expected_password) in configured_roles.items():
+            if secrets.compare_digest(username_input.strip(), expected_user) and secrets.compare_digest(password_input, expected_password):
+                matched_role = role_name
+                break
+        if matched_role:
+            st.session_state["authenticated"] = True
+            st.session_state["login_role"] = matched_role
+            st.session_state["login_username"] = username_input.strip()
+            st.rerun()
+        else:
+            st.error("Invalid username or password.")
+    st.stop()
+
+all_menu = [
+    "Dashboard", "Restaurant Donation", "Food Safety Records",
+    "Restaurant Registration", "NGO Registration", "Find Nearest NGO",
+    "Smart Recommendations", "NGO Acceptance / Rejection",
+    "Donation Tracking", "Feedback & Ratings", "Restaurant Rewards",
+    "QR Verification", "Donation Management", "PDF Reports", "AI Assistant"
+]
+role_menu = {
+    "Admin": all_menu,
+    "Restaurant": ["Dashboard", "Restaurant Donation", "Restaurant Registration", "Donation Tracking", "Feedback & Ratings", "Restaurant Rewards"],
+    "NGO": ["Dashboard", "NGO Registration", "Find Nearest NGO", "Smart Recommendations", "NGO Acceptance / Rejection", "Donation Tracking", "Feedback & Ratings", "QR Verification"]
+}
+menu = role_menu.get(st.session_state.get("login_role"), ["Dashboard"])
 selected_page = st.sidebar.radio(tr("Navigate"), [tr(item) for item in menu])
 page = menu[[tr(item) for item in menu].index(selected_page)]
 
