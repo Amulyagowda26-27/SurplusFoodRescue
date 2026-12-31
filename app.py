@@ -19,29 +19,6 @@ except ImportError:
     qrcode = None
     QR_AVAILABLE = False
 
-   
-st.html("""
-<link rel="manifest" href="/static/manifest.json">
-<meta name="theme-color" content="#16834A">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-
-<script>
-if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-        navigator.serviceWorker.register("/service-worker.js")
-        .then((registration) => {
-            console.log("PWA service worker registered:", registration.scope);
-        })
-        .catch((error) => {
-            console.error("Service worker registration failed:", error);
-        });
-    });
-}
-</script>
-""")
-
-
 # ==========================================
 # 1. CONFIGURATION
 # ==========================================
@@ -2245,83 +2222,69 @@ elif page == "Food Safety Records":
 elif page == "Restaurant Registration":
 
     st.title("🏪 " + tr("Restaurant Registration"))
+    st.write("Enter restaurant details and select its address using the location search.")
+
+    # Location selector must be outside st.form so search results can be selected.
+    selected_location = get_location_form("restaurant_registration")
 
     with st.form("restaurant_registration"):
-
         name = st.text_input("Restaurant Name")
         contact = st.text_input("Contact Person")
         phone = st.text_input("Phone Number")
         city = st.text_input("City")
-        address = st.text_area("Restaurant Address")
+
+        if selected_location:
+            st.info("Selected address: " + selected_location["address"])
+        else:
+            st.warning("Search for an address or landmark above and click 'Use This Location'.")
 
         submitted = st.form_submit_button(
-            "Register Restaurant",
-            use_container_width=True
+            "Register Restaurant", use_container_width=True
         )
 
         if submitted:
-
-            if not all([name.strip(), contact.strip(), phone.strip(),
-                        city.strip(), address.strip()]):
-                st.error("Please fill in all the fields.")
-
+            if not all([name.strip(), contact.strip(), phone.strip(), city.strip()]):
+                st.error("Please fill in the restaurant name, contact person, phone number and city.")
+            elif not selected_location:
+                st.error("Please search and select the restaurant location above before registering.")
             else:
                 save_restaurant({
                     "name": name.strip(),
                     "contact": contact.strip(),
                     "phone": phone.strip(),
                     "city": city.strip(),
-                    "address": address.strip(),
-                    "latitude": None,
-                    "longitude": None
+                    "address": selected_location["address"],
+                    "latitude": selected_location["latitude"],
+                    "longitude": selected_location["longitude"]
                 })
-
-                st.success("Restaurant registered successfully!")
+                st.success("Restaurant registered successfully with GPS coordinates!")
+                st.session_state.pop("restaurant_registration_saved_location", None)
+                st.session_state.pop("restaurant_registration_location_results", None)
                 st.rerun()
 
     st.divider()
     st.subheader("Registered Restaurants")
-
     restaurants = get_restaurants()
 
     if restaurants:
-
         restaurant_table = pd.DataFrame([
-            {
-                "ID": r[0],
-                "Restaurant": r[1],
-                "Contact": r[2],
-                "Phone": r[3],
-                "City": r[4],
-                "Address": r[5]
-            }
+            {"ID": r[0], "Restaurant": r[1], "Contact": r[2],
+             "Phone": r[3], "City": r[4], "Address": r[5]}
             for r in restaurants
         ])
-
-        st.dataframe(
-            restaurant_table,
-            use_container_width=True,
-            hide_index=True
-        )
+        st.dataframe(restaurant_table, use_container_width=True, hide_index=True)
 
         selected_ids = st.multiselect(
-            "Select restaurants to delete",
-            options=[r[0] for r in restaurants],
-            format_func=lambda x: next(
-                (r[1] for r in restaurants if r[0] == x),
-                str(x)
-            )
+            "Select restaurants to delete", options=[r[0] for r in restaurants],
+            format_func=lambda x: next((r[1] for r in restaurants if r[0] == x), str(x))
         )
-
         if st.button("🗑️ Delete Selected Restaurants"):
-
             if selected_ids:
                 delete_restaurants(selected_ids)
                 st.success("Selected restaurants deleted.")
                 st.rerun()
             else:
                 st.warning("Select at least one restaurant.")
-
     else:
         st.info("No restaurants registered yet.")
 
@@ -2333,160 +2296,111 @@ elif page == "Restaurant Registration":
 elif page == "NGO Registration":
 
     st.title("🤝 " + tr("NGO Registration"))
-
     ngos = get_ngos()
 
     action = st.radio(
-        "Choose Action",
-        ["Register New NGO", "Edit Existing NGO"],
-        horizontal=True
+        "Choose Action", ["Register New NGO", "Edit Existing NGO"],
+        horizontal=True, key="ngo_registration_action"
     )
 
     selected_ngo = None
-
     if action == "Edit Existing NGO":
-
         if not ngos:
             st.warning("No NGOs are registered.")
         else:
-            ngo_options = {
-                f"{n[1]} - {n[4]}": n
-                for n in ngos
-            }
-
-            selected_name = st.selectbox(
-                "Select NGO",
-                list(ngo_options.keys())
-            )
-
+            ngo_options = {f"{n[1]} - {n[4]}": n for n in ngos}
+            selected_name = st.selectbox("Select NGO", list(ngo_options.keys()))
             selected_ngo = ngo_options[selected_name]
 
     if action == "Register New NGO" or selected_ngo:
-
         default_name = selected_ngo[1] if selected_ngo else ""
         default_contact = selected_ngo[2] if selected_ngo else ""
         default_phone = selected_ngo[3] if selected_ngo else ""
         default_city = selected_ngo[4] if selected_ngo else ""
-        default_address = selected_ngo[5] if selected_ngo else ""
         default_capacity = float(selected_ngo[8] or 0) if selected_ngo else 0.0
         default_foods = selected_ngo[9] if selected_ngo else "All"
 
-        with st.form("ngo_registration"):
+        location_prefix = "ngo_edit_" + str(selected_ngo[0]) if selected_ngo else "ngo_registration"
+        location_state_key = f"{location_prefix}_saved_location"
+        if selected_ngo and location_state_key not in st.session_state:
+            st.session_state[location_state_key] = {
+                "address": selected_ngo[5],
+                "latitude": selected_ngo[6],
+                "longitude": selected_ngo[7]
+            } if selected_ngo[6] is not None and selected_ngo[7] is not None else None
 
+        selected_location = get_location_form(location_prefix)
+
+        with st.form("ngo_registration"):
             name = st.text_input("NGO Name", value=default_name)
             contact = st.text_input("Contact Person", value=default_contact)
             phone = st.text_input("Phone Number", value=default_phone)
             city = st.text_input("City", value=default_city)
-            address = st.text_area("NGO Address", value=default_address)
+            if selected_location:
+                st.info("Selected address: " + selected_location["address"])
+            else:
+                st.warning("Search and select the NGO address above.")
 
             capacity = st.number_input(
-                "Food Capacity (kg)",
-                min_value=0.0,
-                value=default_capacity,
-                step=1.0
+                "Food Capacity (kg)", min_value=0.0,
+                value=default_capacity, step=1.0
             )
-
+            valid_foods = ["All", "Cooked Food", "Raw Food", "Packed Food", "Bakery Items", "Other"]
             accepted_foods = st.multiselect(
-                "Accepted Food Types",
-                [
-                    "All",
-                    "Cooked Food",
-                    "Raw Food",
-                    "Packed Food",
-                    "Bakery Items",
-                    "Other"
-                ],
-                default=[
-                    x.strip()
-                    for x in str(default_foods).split(",")
-                    if x.strip() in [
-                        "All", "Cooked Food", "Raw Food",
-                        "Packed Food", "Bakery Items", "Other"
-                    ]
-                ]
+                "Accepted Food Types", valid_foods,
+                default=[x.strip() for x in str(default_foods).split(",") if x.strip() in valid_foods]
             )
-
-            submitted = st.form_submit_button(
-                "Save NGO Details",
-                use_container_width=True
-            )
+            submitted = st.form_submit_button("Save NGO Details", use_container_width=True)
 
             if submitted:
-
-                if not all([name.strip(), contact.strip(), phone.strip(),
-                            city.strip(), address.strip()]):
+                if not all([name.strip(), contact.strip(), phone.strip(), city.strip()]):
                     st.error("Please fill in all required fields.")
-
+                elif not selected_location:
+                    st.error("Please search and select the NGO location above before saving.")
                 elif not accepted_foods:
                     st.error("Select at least one accepted food type.")
-
                 else:
                     ngo_data = {
-                        "name": name.strip(),
-                        "contact": contact.strip(),
-                        "phone": phone.strip(),
-                        "city": city.strip(),
-                        "address": address.strip(),
-                        "latitude": selected_ngo[6] if selected_ngo else None,
-                        "longitude": selected_ngo[7] if selected_ngo else None,
+                        "name": name.strip(), "contact": contact.strip(),
+                        "phone": phone.strip(), "city": city.strip(),
+                        "address": selected_location["address"],
+                        "latitude": selected_location["latitude"],
+                        "longitude": selected_location["longitude"],
                         "capacity": capacity,
                         "accepted_foods": ", ".join(accepted_foods)
                     }
-
                     if selected_ngo:
                         update_ngo(selected_ngo[0], ngo_data)
                         st.success("NGO details updated.")
                     else:
                         save_ngo(ngo_data)
-                        st.success("NGO registered successfully.")
-
+                        st.success("NGO registered successfully!")
+                    st.session_state.pop(location_state_key, None)
+                    st.session_state.pop(f"{location_prefix}_location_results", None)
                     st.rerun()
 
     st.divider()
     st.subheader("Registered NGOs")
-
     ngos = get_ngos()
-
     if ngos:
-
         ngo_table = pd.DataFrame([
-            {
-                "ID": n[0],
-                "NGO Name": n[1],
-                "Contact": n[2],
-                "Phone": n[3],
-                "City": n[4],
-                "Address": n[5],
-                "Capacity (kg)": n[8],
-                "Accepted Foods": n[9]
-            }
+            {"ID": n[0], "NGO Name": n[1], "Contact": n[2], "Phone": n[3],
+             "City": n[4], "Address": n[5], "Capacity (kg)": n[8],
+             "Accepted Foods": n[9]}
             for n in ngos
         ])
-
-        st.dataframe(
-            ngo_table,
-            use_container_width=True,
-            hide_index=True
-        )
-
+        st.dataframe(ngo_table, use_container_width=True, hide_index=True)
         selected_ids = st.multiselect(
-            "Select NGOs to delete",
-            options=[n[0] for n in ngos],
-            format_func=lambda x: next(
-                (n[1] for n in ngos if n[0] == x),
-                str(x)
-            )
+            "Select NGOs to delete", options=[n[0] for n in ngos],
+            format_func=lambda x: next((n[1] for n in ngos if n[0] == x), str(x))
         )
-
         if st.button("🗑️ Delete Selected NGOs"):
-
             if selected_ids:
                 delete_ngos(selected_ids)
                 st.success("Selected NGOs deleted.")
                 st.rerun()
             else:
                 st.warning("Select at least one NGO.")
-
     else:
         st.info("No NGOs registered yet.")
 
